@@ -196,10 +196,17 @@ class DrawService : AccessibilityService() {
         val counts = colorCounts(b)
         col.addView(label("${selected!!.name}  •  ${b.width}x${b.height}  •  ${counts.size} renk"))
 
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val hasArea = prefs.getString("area_${b.width}", null) != null
-        actions.addView(btn(if (hasArea) "Alan Ayarla ✓" else "Alan Ayarla") { calibrateArea(b.width) })
-        actions.addView(btn("Başla ▶") { start() })
+        val setCount = counts.keys.count { prefs.getString("col_${hex(it)}", null) != null }
+        col.addView(label(
+            "Alan: ${if (hasArea) "✓ ayarlı" else "✗ ayarlanmadı"}   •   Renkler: $setCount/${counts.size} ayarlı",
+            15f
+        ).apply { setTextColor(if (hasArea && setCount > 0) 0xFF8BC34A.toInt() else 0xFFFFC107.toInt()) })
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(btn(if (hasArea) "Alan Ayarla ✓" else "1) Alan Ayarla") { calibrateArea(b.width) })
+        actions.addView(btn("2) Renkleri Sırayla Ayarla") { calibrateColors(counts.keys.toList(), 0) })
+        actions.addView(btn("3) Başla ▶") { start() })
         actions.addView(btn("Sıfırla") {
             prefs.edit().clear().apply(); refreshPanel(); toast("Ayarlar silindi")
         })
@@ -280,6 +287,15 @@ class DrawService : AccessibilityService() {
         capture = fl
     }
 
+    private fun calibrateColors(list: List<Int>, i: Int) {
+        if (i >= list.size) { openPanel(); return }
+        val c = list[i]
+        askPoint("Renk ${i + 1}/${list.size}: ${hex(c)} rengine oyundaki PALETTEN dokun") { x, y ->
+            prefs.edit().putString("col_${hex(c)}", "$x,$y").apply()
+            calibrateColors(list, i + 1)
+        }
+    }
+
     private fun calibrateArea(size: Int) {
         askPoint("Çizim alanının SOL ÜST köşesine dokun") { x1, y1 ->
             askPoint("Şimdi çizim alanının SAĞ ALT köşesine dokun") { x2, y2 ->
@@ -294,8 +310,8 @@ class DrawService : AccessibilityService() {
         val b = bmp ?: return
         val area = prefs.getString("area_${b.width}", null)?.split(",")?.map { it.toFloat() }
         if (area == null) { toast("Önce 'Alan Ayarla' yap"); return }
-        val missing = colorCounts(b).keys.count { prefs.getString("col_${hex(it)}", null) == null }
-        if (missing > 0) { toast("$missing rengin konumu eksik"); return }
+        val ready = colorCounts(b).keys.count { prefs.getString("col_${hex(it)}", null) != null }
+        if (ready == 0) { toast("Önce renklerin konumunu ayarla (2. düğme)"); return }
         closePanel()
         drawing = true
         retries = 0
@@ -312,7 +328,7 @@ class DrawService : AccessibilityService() {
         val ch = (a[3] - a[1]) / b.height
         val ops = ArrayList<Op>()
         for (c in colorCounts(b).keys) {
-            val pos = prefs.getString("col_${hex(c)}", null)!!.split(",").map { it.toFloat() }
+            val pos = prefs.getString("col_${hex(c)}", null)?.split(",")?.map { it.toFloat() } ?: continue
             ops.add(Op(pos[0], pos[1], pos[0], pos[1], 1, true))
             for (y in 0 until b.height) {
                 var x = 0
